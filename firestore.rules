@@ -1,0 +1,721 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function canGetOwnedOrDeterministic(docId, prefix) {
+      return isSignedIn()
+        && isValidId(docId)
+        && (
+          (resource != null && existing().userId == request.auth.uid)
+          || (resource == null && docId.matches('^' + prefix + '_' + request.auth.uid + '_[a-zA-Z0-9_\\-]+$'))
+        );
+    }
+
+    function isOptId(val) {
+      return val is string && val.size() <= 128 && (val.size() == 0 || val.matches('^[a-zA-Z0-9_\\-]+$'));
+    }
+
+    function isOptString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    function isMapList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is map);
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidApplicationStatus(status) {
+      return status in [
+        'DISCOVERED',
+        'SHORTLISTED',
+        'RESUME_GENERATED',
+        'READY_TO_APPLY',
+        'APPLIED',
+        'APPLICATION_RECEIVED',
+        'ASSESSMENT',
+        'INTERVIEW_SCHEDULED',
+        'INTERVIEW_COMPLETED',
+        'SELECTED',
+        'REJECTED',
+        'WITHDRAWN',
+        'NO_RESPONSE'
+      ];
+    }
+
+    function isValidEmailCategory(cat) {
+      return cat in [
+        'Application Confirmation',
+        'Application Received',
+        'Assessment Invitation',
+        'Interview Invitation',
+        'Interview Scheduled',
+        'Interview Rescheduled',
+        'Rejection',
+        'Shortlisting',
+        'Offer Letter',
+        'Additional Information Required',
+        'Other Recruitment Communication'
+      ];
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Anti-Update-Gap Helpers)
+    // =========================================================================
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['userId', 'email', 'displayName', 'theme', 'gmailConnected', 'reminderIntervals', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'email', 'displayName', 'photoURL', 'theme', 'gmailConnected', 'gmailEmail', 'lastGmailSyncAt', 'reminderIntervals', 'createdAt', 'updatedAt'])
+        && data.userId == uid
+        && isValidId(data.userId)
+        && isNonEmptyString(data.email, 254)
+        && isOptString(data.displayName, 120)
+        && (!('photoURL' in data) || isOptString(data.photoURL, 500))
+        && data.theme in ['light', 'dark']
+        && data.gmailConnected is bool
+        && (!('gmailEmail' in data) || isOptString(data.gmailEmail, 254))
+        && (!('lastGmailSyncAt' in data) || isOptString(data.lastGmailSyncAt, 64))
+        && data.reminderIntervals is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCandidateProfile(data, uid) {
+      return data.keys().hasAll(['userId', 'fullName', 'preferredJobTitles', 'preferredLocations', 'workModes', 'preferredIndustries', 'onboardingCompleted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'fullName', 'email', 'phone', 'location', 'headline', 'summary', 'linkedinUrl', 'portfolioUrl', 'preferredJobTitles', 'preferredLocations', 'workModes', 'experienceLevel', 'expectedSalary', 'preferredIndustries', 'skills', 'onboardingCompleted', 'createdAt', 'updatedAt'])
+        && data.userId == uid
+        && isValidId(data.userId)
+        && isOptString(data.fullName, 140)
+        && (!('email' in data) || isOptString(data.email, 254))
+        && (!('phone' in data) || isOptString(data.phone, 40))
+        && (!('location' in data) || isOptString(data.location, 160))
+        && (!('headline' in data) || isOptString(data.headline, 240))
+        && (!('summary' in data) || isOptString(data.summary, 4000))
+        && (!('linkedinUrl' in data) || isOptString(data.linkedinUrl, 500))
+        && (!('portfolioUrl' in data) || isOptString(data.portfolioUrl, 500))
+        && isStringList(data.preferredJobTitles, 20)
+        && isStringList(data.preferredLocations, 20)
+        && isStringList(data.workModes, 5)
+        && (!('experienceLevel' in data) || isOptString(data.experienceLevel, 80))
+        && (!('expectedSalary' in data) || isOptString(data.expectedSalary, 120))
+        && isStringList(data.preferredIndustries, 20)
+        && (!('skills' in data) || isStringList(data.skills, 100))
+        && data.onboardingCompleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMasterResume(data) {
+      return data.keys().hasAll(['userId', 'title', 'fileName', 'fileType', 'isMaster', 'rawText', 'structuredData', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'title', 'fileName', 'fileType', 'isMaster', 'rawText', 'structuredData', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && isNonEmptyString(data.title, 160)
+        && isNonEmptyString(data.fileName, 255)
+        && data.fileType in ['pdf', 'docx', 'txt']
+        && data.isMaster is bool
+        && isNonEmptyString(data.rawText, 120000)
+        && data.structuredData is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResumeVersion(data) {
+      return data.keys().hasAll(['userId', 'masterResumeId', 'company', 'jobTitle', 'versionNumber', 'compatibilityScore', 'matchedKeywords', 'missingSkills', 'modifications', 'optimizedResume', 'approvedByUser', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'masterResumeId', 'applicationId', 'company', 'jobTitle', 'jobUrl', 'versionNumber', 'compatibilityScore', 'matchedKeywords', 'missingSkills', 'relevantExperience', 'modifications', 'optimizedResume', 'approvedByUser', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && isValidId(data.masterResumeId)
+        && (!('applicationId' in data) || isOptId(data.applicationId))
+        && isNonEmptyString(data.company, 160)
+        && isNonEmptyString(data.jobTitle, 160)
+        && (!('jobUrl' in data) || isOptString(data.jobUrl, 1000))
+        && data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 1000
+        && data.compatibilityScore is number && data.compatibilityScore >= 0 && data.compatibilityScore <= 100
+        && isStringList(data.matchedKeywords, 80)
+        && isStringList(data.missingSkills, 80)
+        && (!('relevantExperience' in data) || isStringList(data.relevantExperience, 40))
+        && isMapList(data.modifications, 60)
+        && data.optimizedResume is map
+        && data.approvedByUser is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJobSource(data) {
+      return data.keys().hasAll(['userId', 'name', 'platform', 'url', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'name', 'platform', 'url', 'notes', 'lastCheckedAt', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && isNonEmptyString(data.name, 160)
+        && data.platform in ['LinkedIn', 'Naukri', 'Indeed', 'Company Career Page', 'Other']
+        && isNonEmptyString(data.url, 1000)
+        && (!('notes' in data) || isOptString(data.notes, 500))
+        && (!('lastCheckedAt' in data) || isOptString(data.lastCheckedAt, 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDiscoveredJob(data) {
+      return data.keys().hasAll(['userId', 'title', 'company', 'location', 'description', 'requiredSkills', 'applicationUrl', 'dedupeHash', 'isShortlisted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'sourceId', 'title', 'company', 'location', 'workMode', 'employmentType', 'experienceRequired', 'salaryRange', 'description', 'requiredSkills', 'preferredSkills', 'applicationUrl', 'postedDate', 'platform', 'dedupeHash', 'isShortlisted', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && (!('sourceId' in data) || isOptId(data.sourceId))
+        && isNonEmptyString(data.title, 200)
+        && isNonEmptyString(data.company, 160)
+        && isOptString(data.location, 160)
+        && (!('workMode' in data) || isOptString(data.workMode, 40))
+        && (!('employmentType' in data) || isOptString(data.employmentType, 60))
+        && (!('experienceRequired' in data) || isOptString(data.experienceRequired, 120))
+        && (!('salaryRange' in data) || isOptString(data.salaryRange, 120))
+        && isNonEmptyString(data.description, 40000)
+        && isStringList(data.requiredSkills, 60)
+        && (!('preferredSkills' in data) || isStringList(data.preferredSkills, 60))
+        && isOptString(data.applicationUrl, 1000)
+        && (!('postedDate' in data) || isOptString(data.postedDate, 64))
+        && (!('platform' in data) || isOptString(data.platform, 60))
+        && isNonEmptyString(data.dedupeHash, 128)
+        && data.isShortlisted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJobMatch(data) {
+      return data.keys().hasAll(['userId', 'jobId', 'masterResumeId', 'overallScore', 'matchedSkills', 'missingSkills', 'explanation', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'jobId', 'masterResumeId', 'overallScore', 'skillScore', 'experienceScore', 'qualificationScore', 'locationScore', 'matchedSkills', 'missingSkills', 'explanation', 'recommendations', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && isValidId(data.jobId)
+        && isValidId(data.masterResumeId)
+        && data.overallScore is number && data.overallScore >= 0 && data.overallScore <= 100
+        && (!('skillScore' in data) || (data.skillScore is number && data.skillScore >= 0 && data.skillScore <= 100))
+        && (!('experienceScore' in data) || (data.experienceScore is number && data.experienceScore >= 0 && data.experienceScore <= 100))
+        && (!('qualificationScore' in data) || (data.qualificationScore is number && data.qualificationScore >= 0 && data.qualificationScore <= 100))
+        && (!('locationScore' in data) || (data.locationScore is number && data.locationScore >= 0 && data.locationScore <= 100))
+        && isStringList(data.matchedSkills, 60)
+        && isStringList(data.missingSkills, 60)
+        && isNonEmptyString(data.explanation, 2000)
+        && (!('recommendations' in data) || isStringList(data.recommendations, 20))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApplication(data) {
+      return data.keys().hasAll(['userId', 'company', 'jobTitle', 'location', 'matchScore', 'status', 'dedupeKey', 'userApprovedSubmission', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'jobId', 'company', 'jobTitle', 'location', 'platform', 'matchScore', 'resumeVersionId', 'resumeVersionLabel', 'coverLetterId', 'applicationUrl', 'applicationDate', 'status', 'formResponses', 'lastEmailReceivedAt', 'lastEmailSubject', 'applicationReference', 'dedupeKey', 'notes', 'userApprovedSubmission', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && (!('jobId' in data) || isOptId(data.jobId))
+        && isNonEmptyString(data.company, 160)
+        && isNonEmptyString(data.jobTitle, 200)
+        && isOptString(data.location, 160)
+        && (!('platform' in data) || isOptString(data.platform, 60))
+        && data.matchScore is number && data.matchScore >= 0 && data.matchScore <= 100
+        && (!('resumeVersionId' in data) || isOptId(data.resumeVersionId))
+        && (!('resumeVersionLabel' in data) || isOptString(data.resumeVersionLabel, 120))
+        && (!('coverLetterId' in data) || isOptId(data.coverLetterId))
+        && (!('applicationUrl' in data) || isOptString(data.applicationUrl, 1000))
+        && (!('applicationDate' in data) || isOptString(data.applicationDate, 64))
+        && isValidApplicationStatus(data.status)
+        && (!('formResponses' in data) || isMapList(data.formResponses, 30))
+        && (!('lastEmailReceivedAt' in data) || isOptString(data.lastEmailReceivedAt, 64))
+        && (!('lastEmailSubject' in data) || isOptString(data.lastEmailSubject, 300))
+        && (!('applicationReference' in data) || isOptString(data.applicationReference, 120))
+        && isNonEmptyString(data.dedupeKey, 128)
+        && (!('notes' in data) || isOptString(data.notes, 4000))
+        && data.userApprovedSubmission is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApplicationHistory(data) {
+      return data.keys().hasAll(['userId', 'applicationId', 'previousStatus', 'newStatus', 'source', 'note', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'applicationId', 'previousStatus', 'newStatus', 'source', 'note', 'emailId', 'createdAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && isValidId(data.applicationId)
+        && isOptString(data.previousStatus, 40)
+        && isValidApplicationStatus(data.newStatus)
+        && data.source in ['MANUAL', 'GMAIL_AI', 'SYSTEM']
+        && isOptString(data.note, 1000)
+        && (!('emailId' in data) || isOptId(data.emailId))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRecruitmentEmail(data) {
+      return data.keys().hasAll(['userId', 'gmailMessageId', 'sender', 'subject', 'receivedAt', 'category', 'extractedCompany', 'matchConfidence', 'needsManualConfirmation', 'userConfirmed', 'statusSynced', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'gmailMessageId', 'threadId', 'sender', 'subject', 'receivedAt', 'snippet', 'bodyPreview', 'category', 'extractedCompany', 'extractedJobTitle', 'applicationReference', 'detectedStatus', 'interviewDate', 'importantInstructions', 'matchedApplicationId', 'matchConfidence', 'needsManualConfirmation', 'userConfirmed', 'statusSynced', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && isNonEmptyString(data.gmailMessageId, 128)
+        && (!('threadId' in data) || isOptString(data.threadId, 128))
+        && isNonEmptyString(data.sender, 300)
+        && isOptString(data.subject, 400)
+        && isNonEmptyString(data.receivedAt, 64)
+        && (!('snippet' in data) || isOptString(data.snippet, 2000))
+        && (!('bodyPreview' in data) || isOptString(data.bodyPreview, 12000))
+        && isValidEmailCategory(data.category)
+        && isOptString(data.extractedCompany, 160)
+        && (!('extractedJobTitle' in data) || isOptString(data.extractedJobTitle, 200))
+        && (!('applicationReference' in data) || isOptString(data.applicationReference, 120))
+        && (!('detectedStatus' in data) || isOptString(data.detectedStatus, 60))
+        && (!('interviewDate' in data) || isOptString(data.interviewDate, 120))
+        && (!('importantInstructions' in data) || isOptString(data.importantInstructions, 2000))
+        && (!('matchedApplicationId' in data) || isOptId(data.matchedApplicationId))
+        && data.matchConfidence is number && data.matchConfidence >= 0 && data.matchConfidence <= 100
+        && data.needsManualConfirmation is bool
+        && data.userConfirmed is bool
+        && data.statusSynced is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInterview(data) {
+      return data.keys().hasAll(['userId', 'applicationId', 'company', 'jobTitle', 'scheduledAt', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'applicationId', 'company', 'jobTitle', 'interviewType', 'scheduledAt', 'locationOrLink', 'status', 'notes', 'emailId', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && isValidId(data.applicationId)
+        && isNonEmptyString(data.company, 160)
+        && isNonEmptyString(data.jobTitle, 200)
+        && (!('interviewType' in data) || isOptString(data.interviewType, 80))
+        && isNonEmptyString(data.scheduledAt, 80)
+        && (!('locationOrLink' in data) || isOptString(data.locationOrLink, 500))
+        && data.status in ['SCHEDULED', 'RESCHEDULED', 'COMPLETED', 'CANCELLED']
+        && (!('notes' in data) || isOptString(data.notes, 2000))
+        && (!('emailId' in data) || isOptId(data.emailId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReminder(data) {
+      return data.keys().hasAll(['userId', 'type', 'title', 'dueAt', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'applicationId', 'type', 'title', 'description', 'dueAt', 'status', 'draftFollowUpText', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && (!('applicationId' in data) || isOptId(data.applicationId))
+        && data.type in ['NO_ACKNOWLEDGEMENT', 'UPCOMING_INTERVIEW', 'PENDING_ASSESSMENT', 'FOLLOW_UP', 'RECRUITER_ACTION']
+        && isNonEmptyString(data.title, 200)
+        && (!('description' in data) || isOptString(data.description, 1000))
+        && isNonEmptyString(data.dueAt, 64)
+        && data.status in ['PENDING', 'COMPLETED', 'DISMISSED']
+        && (!('draftFollowUpText' in data) || isOptString(data.draftFollowUpText, 4000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCoverLetter(data) {
+      return data.keys().hasAll(['userId', 'masterResumeId', 'company', 'jobTitle', 'content', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'masterResumeId', 'resumeVersionId', 'applicationId', 'company', 'jobTitle', 'content', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && isValidId(data.masterResumeId)
+        && (!('resumeVersionId' in data) || isOptId(data.resumeVersionId))
+        && (!('applicationId' in data) || isOptId(data.applicationId))
+        && isNonEmptyString(data.company, 160)
+        && isNonEmptyString(data.jobTitle, 200)
+        && isNonEmptyString(data.content, 15000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInterviewPreparation(data) {
+      return data.keys().hasAll(['userId', 'applicationId', 'company', 'jobTitle', 'technicalQuestions', 'hrQuestions', 'jdQuestions', 'resumeQuestions', 'companyNotes', 'mockSessions', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'applicationId', 'company', 'jobTitle', 'technicalQuestions', 'hrQuestions', 'jdQuestions', 'resumeQuestions', 'preparationTopics', 'companyNotes', 'mockSessions', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && isValidId(data.applicationId)
+        && isNonEmptyString(data.company, 160)
+        && isNonEmptyString(data.jobTitle, 200)
+        && isMapList(data.technicalQuestions, 30)
+        && isMapList(data.hrQuestions, 30)
+        && isMapList(data.jdQuestions, 30)
+        && isMapList(data.resumeQuestions, 30)
+        && (!('preparationTopics' in data) || isStringList(data.preparationTopics, 30))
+        && isOptString(data.companyNotes, 10000)
+        && isMapList(data.mockSessions, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['userId', 'action', 'entityType', 'entityId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'action', 'entityType', 'entityId', 'summary', 'createdAt'])
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && isNonEmptyString(data.action, 120)
+        && isNonEmptyString(data.entityType, 80)
+        && isOptString(data.entityId, 128)
+        && isNonEmptyString(data.summary, 1000)
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules (All 15 Collections Strictly Secured)
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['reminderIntervals', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['gmailConnected', 'gmailEmail', 'lastGmailSyncAt', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'email', 'updatedAt'])
+        );
+      allow delete: if false;
+    }
+
+    match /candidate_profiles/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidCandidateProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidCandidateProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'phone', 'location', 'headline', 'summary', 'linkedinUrl', 'portfolioUrl', 'preferredJobTitles', 'preferredLocations', 'workModes', 'experienceLevel', 'expectedSalary', 'preferredIndustries', 'skills', 'onboardingCompleted', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /master_resumes/{resumeId} {
+      allow get: if isSignedIn() && isValidId(resumeId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(resumeId)
+        && isValidMasterResume(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(resumeId)
+        && existing().userId == request.auth.uid
+        && isValidMasterResume(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']);
+      allow delete: if isSignedIn()
+        && isValidId(resumeId)
+        && existing().userId == request.auth.uid
+        && existing().isMaster == false;
+    }
+
+    match /resume_versions/{versionId} {
+      allow get: if isSignedIn() && isValidId(versionId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(versionId)
+        && isValidResumeVersion(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/master_resumes/$(incoming().masterResumeId))
+        && get(/databases/$(database)/documents/master_resumes/$(incoming().masterResumeId)).data.userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(versionId)
+        && existing().userId == request.auth.uid
+        && isValidResumeVersion(incoming())
+        && incoming().userId == existing().userId
+        && incoming().masterResumeId == existing().masterResumeId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['approvedByUser', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['applicationId', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['optimizedResume', 'approvedByUser', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isValidId(versionId) && existing().userId == request.auth.uid;
+    }
+
+    match /job_sources/{sourceId} {
+      allow get: if isSignedIn() && isValidId(sourceId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(sourceId)
+        && isValidJobSource(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(sourceId)
+        && existing().userId == request.auth.uid
+        && isValidJobSource(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'platform', 'url', 'notes', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastCheckedAt', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isValidId(sourceId) && existing().userId == request.auth.uid;
+    }
+
+    match /discovered_jobs/{jobId} {
+      allow get: if isSignedIn() && isValidId(jobId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(jobId)
+        && isValidDiscoveredJob(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(jobId)
+        && existing().userId == request.auth.uid
+        && isValidDiscoveredJob(incoming())
+        && incoming().userId == existing().userId
+        && incoming().dedupeHash == existing().dedupeHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['isShortlisted', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'company', 'location', 'workMode', 'employmentType', 'experienceRequired', 'salaryRange', 'description', 'requiredSkills', 'preferredSkills', 'applicationUrl', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isValidId(jobId) && existing().userId == request.auth.uid;
+    }
+
+    match /job_matches/{matchId} {
+      allow get: if canGetOwnedOrDeterministic(matchId, 'match');
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(matchId)
+        && isValidJobMatch(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/discovered_jobs/$(incoming().jobId))
+        && get(/databases/$(database)/documents/discovered_jobs/$(incoming().jobId)).data.userId == request.auth.uid
+        && exists(/databases/$(database)/documents/master_resumes/$(incoming().masterResumeId))
+        && get(/databases/$(database)/documents/master_resumes/$(incoming().masterResumeId)).data.userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(matchId)
+        && existing().userId == request.auth.uid
+        && isValidJobMatch(incoming())
+        && incoming().userId == existing().userId
+        && incoming().jobId == existing().jobId
+        && incoming().masterResumeId == existing().masterResumeId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['overallScore', 'skillScore', 'experienceScore', 'qualificationScore', 'locationScore', 'matchedSkills', 'missingSkills', 'explanation', 'recommendations', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(matchId) && existing().userId == request.auth.uid;
+    }
+
+    match /applications/{applicationId} {
+      allow get: if canGetOwnedOrDeterministic(applicationId, 'app');
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(applicationId)
+        && isValidApplication(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(applicationId)
+        && existing().userId == request.auth.uid
+        && isValidApplication(incoming())
+        && incoming().userId == existing().userId
+        && incoming().dedupeKey == existing().dedupeKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'applicationDate', 'userApprovedSubmission', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'applicationDate', 'userApprovedSubmission', 'resumeVersionId', 'resumeVersionLabel', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['resumeVersionId', 'resumeVersionLabel', 'coverLetterId', 'formResponses', 'status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastEmailReceivedAt', 'lastEmailSubject', 'applicationReference', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastEmailReceivedAt', 'lastEmailSubject', 'applicationReference', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'applicationUrl', 'location', 'matchScore', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isValidId(applicationId) && existing().userId == request.auth.uid;
+    }
+
+    match /application_history/{historyId} {
+      allow get: if isSignedIn() && isValidId(historyId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(historyId)
+        && isValidApplicationHistory(incoming())
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/applications/$(incoming().applicationId))
+        && getAfter(/databases/$(database)/documents/applications/$(incoming().applicationId)).data.userId == request.auth.uid;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /recruitment_emails/{emailId} {
+      allow get: if canGetOwnedOrDeterministic(emailId, 'em');
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(emailId)
+        && isValidRecruitmentEmail(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(emailId)
+        && existing().userId == request.auth.uid
+        && isValidRecruitmentEmail(incoming())
+        && incoming().userId == existing().userId
+        && incoming().gmailMessageId == existing().gmailMessageId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['category', 'extractedCompany', 'extractedJobTitle', 'matchedApplicationId', 'needsManualConfirmation', 'userConfirmed', 'statusSynced', 'detectedStatus', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['statusSynced', 'userConfirmed', 'needsManualConfirmation', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isValidId(emailId) && existing().userId == request.auth.uid;
+    }
+
+    match /interviews/{interviewId} {
+      allow get: if isSignedIn() && isValidId(interviewId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(interviewId)
+        && isValidInterview(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/applications/$(incoming().applicationId))
+        && get(/databases/$(database)/documents/applications/$(incoming().applicationId)).data.userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(interviewId)
+        && existing().userId == request.auth.uid
+        && existing().status != 'COMPLETED'
+        && isValidInterview(incoming())
+        && incoming().userId == existing().userId
+        && incoming().applicationId == existing().applicationId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['interviewType', 'scheduledAt', 'locationOrLink', 'status', 'notes', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(interviewId) && existing().userId == request.auth.uid;
+    }
+
+    match /reminders/{reminderId} {
+      allow get: if isSignedIn() && isValidId(reminderId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(reminderId)
+        && isValidReminder(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(reminderId)
+        && existing().userId == request.auth.uid
+        && existing().status == 'PENDING'
+        && isValidReminder(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'dueAt', 'draftFollowUpText', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isValidId(reminderId) && existing().userId == request.auth.uid;
+    }
+
+    match /cover_letters/{letterId} {
+      allow get: if isSignedIn() && isValidId(letterId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(letterId)
+        && isValidCoverLetter(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/master_resumes/$(incoming().masterResumeId))
+        && get(/databases/$(database)/documents/master_resumes/$(incoming().masterResumeId)).data.userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(letterId)
+        && existing().userId == request.auth.uid
+        && isValidCoverLetter(incoming())
+        && incoming().userId == existing().userId
+        && incoming().masterResumeId == existing().masterResumeId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['applicationId', 'resumeVersionId', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isValidId(letterId) && existing().userId == request.auth.uid;
+    }
+
+    match /interview_preparation/{prepId} {
+      allow get: if canGetOwnedOrDeterministic(prepId, 'prep');
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(prepId)
+        && isValidInterviewPreparation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/applications/$(incoming().applicationId))
+        && get(/databases/$(database)/documents/applications/$(incoming().applicationId)).data.userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(prepId)
+        && existing().userId == request.auth.uid
+        && isValidInterviewPreparation(incoming())
+        && incoming().userId == existing().userId
+        && incoming().applicationId == existing().applicationId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['mockSessions', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['technicalQuestions', 'hrQuestions', 'jdQuestions', 'resumeQuestions', 'preparationTopics', 'companyNotes', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['technicalQuestions', 'hrQuestions', 'jdQuestions', 'resumeQuestions', 'companyNotes', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isValidId(prepId) && existing().userId == request.auth.uid;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,416 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated user account preferences and Gmail integration metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "gmailConnected": { "type": "boolean" },
+        "gmailEmail": { "type": "string", "maxLength": 254 },
+        "lastGmailSyncAt": { "type": "string", "maxLength": 64 },
+        "reminderIntervals": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "theme", "gmailConnected", "reminderIntervals", "createdAt", "updatedAt"]
+    },
+    "CandidateProfile": {
+      "title": "CandidateProfile",
+      "description": "User-editable candidate profile, job search preferences, and onboarding state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 254 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 160 },
+        "headline": { "type": "string", "maxLength": 240 },
+        "summary": { "type": "string", "maxLength": 4000 },
+        "linkedinUrl": { "type": "string", "maxLength": 500 },
+        "portfolioUrl": { "type": "string", "maxLength": 500 },
+        "preferredJobTitles": { "type": "array" },
+        "preferredLocations": { "type": "array" },
+        "workModes": { "type": "array" },
+        "experienceLevel": { "type": "string", "maxLength": 80 },
+        "expectedSalary": { "type": "string", "maxLength": 120 },
+        "preferredIndustries": { "type": "array" },
+        "skills": { "type": "array" },
+        "onboardingCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "preferredJobTitles", "preferredLocations", "workModes", "preferredIndustries", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "MasterResume": {
+      "title": "MasterResume",
+      "description": "Immutable uploaded original resume document with Gemini-extracted structured JSON.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "fileName": { "type": "string", "maxLength": 255 },
+        "fileType": { "type": "string", "enum": ["pdf", "docx", "txt"] },
+        "isMaster": { "type": "boolean" },
+        "rawText": { "type": "string", "maxLength": 120000 },
+        "structuredData": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "fileName", "fileType", "isMaster", "rawText", "structuredData", "createdAt", "updatedAt"]
+    },
+    "ResumeVersion": {
+      "title": "ResumeVersion",
+      "description": "Job-tailored ATS-friendly resume version derived from a master resume.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "masterResumeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicationId": { "type": "string", "maxLength": 128 },
+        "company": { "type": "string", "maxLength": 160 },
+        "jobTitle": { "type": "string", "maxLength": 160 },
+        "jobUrl": { "type": "string", "maxLength": 1000 },
+        "versionNumber": { "type": "integer" },
+        "compatibilityScore": { "type": "number" },
+        "matchedKeywords": { "type": "array" },
+        "missingSkills": { "type": "array" },
+        "relevantExperience": { "type": "array" },
+        "modifications": { "type": "array" },
+        "optimizedResume": { "type": "object" },
+        "approvedByUser": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "masterResumeId", "company", "jobTitle", "versionNumber", "compatibilityScore", "matchedKeywords", "missingSkills", "modifications", "optimizedResume", "approvedByUser", "createdAt", "updatedAt"]
+    },
+    "JobSource": {
+      "title": "JobSource",
+      "description": "User-configured permitted job board URL, search URL, or company career page.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "platform": { "type": "string", "enum": ["LinkedIn", "Naukri", "Indeed", "Company Career Page", "Other"] },
+        "url": { "type": "string", "maxLength": 1000 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "lastCheckedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "platform", "url", "createdAt", "updatedAt"]
+    },
+    "DiscoveredJob": {
+      "title": "DiscoveredJob",
+      "description": "Parsed job opportunity from user-supplied URLs, feeds, or job descriptions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sourceId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "company": { "type": "string", "maxLength": 160 },
+        "location": { "type": "string", "maxLength": 160 },
+        "workMode": { "type": "string", "maxLength": 40 },
+        "employmentType": { "type": "string", "maxLength": 60 },
+        "experienceRequired": { "type": "string", "maxLength": 120 },
+        "salaryRange": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 40000 },
+        "requiredSkills": { "type": "array" },
+        "preferredSkills": { "type": "array" },
+        "applicationUrl": { "type": "string", "maxLength": 1000 },
+        "postedDate": { "type": "string", "maxLength": 64 },
+        "platform": { "type": "string", "maxLength": 60 },
+        "dedupeHash": { "type": "string", "maxLength": 128 },
+        "isShortlisted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "company", "location", "description", "requiredSkills", "applicationUrl", "dedupeHash", "isShortlisted", "createdAt", "updatedAt"]
+    },
+    "JobMatch": {
+      "title": "JobMatch",
+      "description": "Compatibility evaluation between a discovered job and the master resume.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "masterResumeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "overallScore": { "type": "number" },
+        "skillScore": { "type": "number" },
+        "experienceScore": { "type": "number" },
+        "qualificationScore": { "type": "number" },
+        "locationScore": { "type": "number" },
+        "matchedSkills": { "type": "array" },
+        "missingSkills": { "type": "array" },
+        "explanation": { "type": "string", "maxLength": 2000 },
+        "recommendations": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "jobId", "masterResumeId", "overallScore", "matchedSkills", "missingSkills", "explanation", "createdAt", "updatedAt"]
+    },
+    "Application": {
+      "title": "Application",
+      "description": "Tracked job application across all recruitment stages.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "company": { "type": "string", "maxLength": 160 },
+        "jobTitle": { "type": "string", "maxLength": 200 },
+        "location": { "type": "string", "maxLength": 160 },
+        "platform": { "type": "string", "maxLength": 60 },
+        "matchScore": { "type": "number" },
+        "resumeVersionId": { "type": "string", "maxLength": 128 },
+        "resumeVersionLabel": { "type": "string", "maxLength": 120 },
+        "coverLetterId": { "type": "string", "maxLength": 128 },
+        "applicationUrl": { "type": "string", "maxLength": 1000 },
+        "applicationDate": { "type": "string", "maxLength": 64 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "DISCOVERED",
+            "SHORTLISTED",
+            "RESUME_GENERATED",
+            "READY_TO_APPLY",
+            "APPLIED",
+            "APPLICATION_RECEIVED",
+            "ASSESSMENT",
+            "INTERVIEW_SCHEDULED",
+            "INTERVIEW_COMPLETED",
+            "SELECTED",
+            "REJECTED",
+            "WITHDRAWN",
+            "NO_RESPONSE"
+          ]
+        },
+        "formResponses": { "type": "array" },
+        "lastEmailReceivedAt": { "type": "string", "maxLength": 64 },
+        "lastEmailSubject": { "type": "string", "maxLength": 300 },
+        "applicationReference": { "type": "string", "maxLength": 120 },
+        "dedupeKey": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "userApprovedSubmission": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "company", "jobTitle", "location", "matchScore", "status", "dedupeKey", "userApprovedSubmission", "createdAt", "updatedAt"]
+    },
+    "ApplicationHistory": {
+      "title": "ApplicationHistory",
+      "description": "Immutable chronological record of every status change for an application.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "previousStatus": { "type": "string", "maxLength": 40 },
+        "newStatus": { "type": "string", "maxLength": 40 },
+        "source": { "type": "string", "enum": ["MANUAL", "GMAIL_AI", "SYSTEM"] },
+        "note": { "type": "string", "maxLength": 1000 },
+        "emailId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "applicationId", "previousStatus", "newStatus", "source", "note", "createdAt"]
+    },
+    "RecruitmentEmail": {
+      "title": "RecruitmentEmail",
+      "description": "Classified recruitment email synchronized from Gmail API.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gmailMessageId": { "type": "string", "maxLength": 128 },
+        "threadId": { "type": "string", "maxLength": 128 },
+        "sender": { "type": "string", "maxLength": 300 },
+        "subject": { "type": "string", "maxLength": 400 },
+        "receivedAt": { "type": "string", "maxLength": 64 },
+        "snippet": { "type": "string", "maxLength": 2000 },
+        "bodyPreview": { "type": "string", "maxLength": 12000 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Application Confirmation",
+            "Application Received",
+            "Assessment Invitation",
+            "Interview Invitation",
+            "Interview Scheduled",
+            "Interview Rescheduled",
+            "Rejection",
+            "Shortlisting",
+            "Offer Letter",
+            "Additional Information Required",
+            "Other Recruitment Communication"
+          ]
+        },
+        "extractedCompany": { "type": "string", "maxLength": 160 },
+        "extractedJobTitle": { "type": "string", "maxLength": 200 },
+        "applicationReference": { "type": "string", "maxLength": 120 },
+        "detectedStatus": { "type": "string", "maxLength": 60 },
+        "interviewDate": { "type": "string", "maxLength": 120 },
+        "importantInstructions": { "type": "string", "maxLength": 2000 },
+        "matchedApplicationId": { "type": "string", "maxLength": 128 },
+        "matchConfidence": { "type": "number" },
+        "needsManualConfirmation": { "type": "boolean" },
+        "userConfirmed": { "type": "boolean" },
+        "statusSynced": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "gmailMessageId", "sender", "subject", "receivedAt", "category", "extractedCompany", "matchConfidence", "needsManualConfirmation", "userConfirmed", "statusSynced", "createdAt", "updatedAt"]
+    },
+    "Interview": {
+      "title": "Interview",
+      "description": "Scheduled interview linked to an application.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "company": { "type": "string", "maxLength": 160 },
+        "jobTitle": { "type": "string", "maxLength": 200 },
+        "interviewType": { "type": "string", "maxLength": 80 },
+        "scheduledAt": { "type": "string", "maxLength": 80 },
+        "locationOrLink": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["SCHEDULED", "RESCHEDULED", "COMPLETED", "CANCELLED"] },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "emailId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "applicationId", "company", "jobTitle", "scheduledAt", "status", "createdAt", "updatedAt"]
+    },
+    "Reminder": {
+      "title": "Reminder",
+      "description": "Follow-up and action reminder tied to applications, assessments, or interviews.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicationId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["NO_ACKNOWLEDGEMENT", "UPCOMING_INTERVIEW", "PENDING_ASSESSMENT", "FOLLOW_UP", "RECRUITER_ACTION"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "dueAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["PENDING", "COMPLETED", "DISMISSED"] },
+        "draftFollowUpText": { "type": "string", "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "title", "dueAt", "status", "createdAt", "updatedAt"]
+    },
+    "CoverLetter": {
+      "title": "CoverLetter",
+      "description": "Tailored cover letter generated for a target role.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "masterResumeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "resumeVersionId": { "type": "string", "maxLength": 128 },
+        "applicationId": { "type": "string", "maxLength": 128 },
+        "company": { "type": "string", "maxLength": 160 },
+        "jobTitle": { "type": "string", "maxLength": 200 },
+        "content": { "type": "string", "maxLength": 15000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "masterResumeId", "company", "jobTitle", "content", "createdAt", "updatedAt"]
+    },
+    "InterviewPreparation": {
+      "title": "InterviewPreparation",
+      "description": "AI-generated interview preparation kit and mock interview history linked to an application.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "company": { "type": "string", "maxLength": 160 },
+        "jobTitle": { "type": "string", "maxLength": 200 },
+        "technicalQuestions": { "type": "array" },
+        "hrQuestions": { "type": "array" },
+        "jdQuestions": { "type": "array" },
+        "resumeQuestions": { "type": "array" },
+        "preparationTopics": { "type": "array" },
+        "companyNotes": { "type": "string", "maxLength": 10000 },
+        "mockSessions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "applicationId", "company", "jobTitle", "technicalQuestions", "hrQuestions", "jdQuestions", "resumeQuestions", "companyNotes", "mockSessions", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only audit trail for critical user and AI actions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "maxLength": 120 },
+        "entityType": { "type": "string", "maxLength": 80 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "action", "entityType", "entityId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User settings and integration metadata (strictly owner-isolated PII)."
+    },
+    "/candidate_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/CandidateProfile" },
+      "description": "Candidate job preferences and profile information."
+    },
+    "/master_resumes/{resumeId}": {
+      "schema": { "$ref": "#/entities/MasterResume" },
+      "description": "Original uploaded master resumes (original content immutable)."
+    },
+    "/resume_versions/{versionId}": {
+      "schema": { "$ref": "#/entities/ResumeVersion" },
+      "description": "Customized ATS-friendly resume versions with modification diffs."
+    },
+    "/job_sources/{sourceId}": {
+      "schema": { "$ref": "#/entities/JobSource" },
+      "description": "Permitted job board search URLs and company career pages."
+    },
+    "/discovered_jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/DiscoveredJob" },
+      "description": "Parsed job listings extracted from permitted URLs or descriptions."
+    },
+    "/job_matches/{matchId}": {
+      "schema": { "$ref": "#/entities/JobMatch" },
+      "description": "Calculated compatibility scores and match explanations."
+    },
+    "/applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/Application" },
+      "description": "Centralized application tracking records."
+    },
+    "/application_history/{historyId}": {
+      "schema": { "$ref": "#/entities/ApplicationHistory" },
+      "description": "Append-only chronological history of application status updates."
+    },
+    "/recruitment_emails/{emailId}": {
+      "schema": { "$ref": "#/entities/RecruitmentEmail" },
+      "description": "Classified Gmail recruitment communications deduplicated by gmailMessageId."
+    },
+    "/interviews/{interviewId}": {
+      "schema": { "$ref": "#/entities/Interview" },
+      "description": "Scheduled interviews linked to applications."
+    },
+    "/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/Reminder" },
+      "description": "Configurable reminders for follow-ups, assessments, and interviews."
+    },
+    "/cover_letters/{letterId}": {
+      "schema": { "$ref": "#/entities/CoverLetter" },
+      "description": "Tailored cover letters generated from genuine candidate experience."
+    },
+    "/interview_preparation/{prepId}": {
+      "schema": { "$ref": "#/entities/InterviewPreparation" },
+      "description": "Interview prep questions, company notes, and mock sessions."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit trail for important operations."
+    }
+  }
+}
